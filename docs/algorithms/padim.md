@@ -41,4 +41,15 @@ O(L * D^2 * N). Predict: one backbone pass + O(L * D^2) per image.
 Stored model: L*D^2 floats = 1024*200*200*4 B ≈ 164 MB per category.
 
 ## Results
-See `evaluation/experiments.md` (populated by `scripts/run_padim.py` runs).
+Measured on grid/bottle/transistor (2026-12-07, full details in
+`evaluation/experiments.md`):
+
+| category | image AUROC | pixel AUROC | AUPRO | fit s | lat ms/img |
+|---|---|---|---|---|---|
+| grid | 0.965 | 0.968 | 0.912 | 3.3 | 7.0 |
+| bottle | 0.995 | 0.981 | 0.938 | 2.8 | 7.3 |
+| transistor | 0.976 | 0.974 | 0.928 | 5.3 | 7.5 |
+
+Overlays show tight hotspots on defects (e.g. `outputs/padim/grid/overlay_0.png`).
+Latency is dominated by the per-image backbone forward (batching would reduce it);
+fit is a single backbone pass + covariance estimation.

@@ -27,8 +27,15 @@ map → image score.
 3. **Score scale is dataset-dependent** → thresholds must be recalibrated per category.
 
 ## Results (measured, see evaluation/experiments.md)
-grid: image AUROC 0.967 / AP 0.988, pixel AUROC 0.689, AUPRO 0.499, latency ~1.8 ms/img.
-bottle / transistor: see experiments log.
+| category | image AUROC | image AP | pixel AUROC | AUPRO | latency (ms/img) |
+|---|---|---|---|---|---|
+| grid | 0.967 | 0.988 | 0.689 | 0.499 | 1.78 |
+| bottle | 0.858 | 0.955 | 0.786 | 0.509 | 2.02 |
+| transistor | 0.565 | 0.542 | 0.610 | 0.398 | 2.05 |
+
+Fit time 160–280 s per category (50 epochs, data loading dominates — not yet
+optimized). Transistor is near chance at image level: reconstruction quality barely
+differs between good and defective boards.
 
 ## Deviations from "classic" AE baselines
 None major; single-scale error map, no skip connections, no perceptual loss — kept

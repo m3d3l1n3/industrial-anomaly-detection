@@ -28,12 +28,15 @@ Status keywords: [todo] [doing] [done] [blocked]
 - [done] Unit tests with analytically known expected values (20/20 pass).
 
 ## Phase 3 — Autoencoder baseline
-- [ ] Simple conv AE; MSE reconstruction loss; error map → anomaly map.
-- [ ] Document why reconstruction error indicates anomalies + its limitations.
+- [done] Simple conv AE; MSE reconstruction loss; error map → anomaly map.
+- [done] Document why reconstruction error indicates anomalies + its limitations.
+- [done] Verified on grid/bottle/transistor (results in evaluation/experiments.md).
 
 ## Phase 4 — PaDiM
-- [ ] WideResNet-50 features, patch embeddings, per-patch multivariate Gaussian,
-  covariance regularization, Mahalanobis distance, anomaly map + upsampling.
+- [done] WideResNet-50-2 features (layer2+3), per-patch multivariate Gaussian,
+  0.01 covariance regularization, Mahalanobis distance, anomaly map + upsampling.
+- [done] Documented deviations from the paper (docs/algorithms/padim.md).
+- [done] Verified on grid/bottle/transistor; clearly beats the AE baseline.
 
 ## Phase 5 — PatchCore
 - [ ] Patch embeddings, memory bank, coreset subsampling, k-NN scoring, maps.

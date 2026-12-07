@@ -14,3 +14,30 @@ the docs unless they trace back to an entry here.**
 - Observation: reconstruction error fires on all sharp grid edges, not just defects —
   image ranking works, localization poor. Overlay: `outputs/autoencoder/grid/overlay_0.png`.
 - Raw: `outputs/autoencoder/grid/result.json`
+
+## 2026-12-07 — Autoencoder baseline, bottle + transistor
+- Command: `python scripts/run_autoencoder.py --category {bottle,transistor}` (same config as above)
+- bottle: image AUROC 0.8579, image AP 0.9554, pixel AUROC 0.7863, pixel AP 0.2078,
+  AUPRO 0.5091; clf at t: P 1.000 R 0.603 F1 0.752; pixel P/R/F1 0.700/0.028/0.053;
+  fit 159s, latency 2.02±0.69 ms/img.
+- transistor: image AUROC 0.5646 (~chance), image AP 0.5416, pixel AUROC 0.6102,
+  AUPRO 0.3983; clf at t: P 0.727 R 0.200 F1 0.314; pixel P/R/F1 0.190/0.012/0.022;
+  fit 283s, latency 2.05±0.71 ms/img.
+- Observation: AE fails hardest on transistor (small rigid object, subtle defects) —
+  its blurry reconstructions barely differ between good and defective boards.
+- Raw: `outputs/autoencoder/{bottle,transistor}/result.json`
+
+## 2026-12-07 — PaDiM, grid + bottle + transistor
+- Command: `python scripts/run_padim.py --category {grid,bottle,transistor}`
+- Config: image_size=256, layers (layer2, layer3), n_dims=200, seed=0,
+  val_ratio=0.1, threshold q=0.99 on val normals
+- grid: image AUROC 0.9649, pixel AUROC 0.9676, AUPRO 0.9121; clf P 1.000 R 0.842
+  F1 0.914; fit 3.3s, latency 7.03±1.26 ms/img.
+- bottle: image AUROC 0.9952, pixel AUROC 0.9806, AUPRO 0.9383; clf P 0.984 R 0.984
+  F1 0.984; fit 2.8s, latency 7.25±1.52 ms/img.
+- transistor: image AUROC 0.9763, pixel AUROC 0.9743, AUPRO 0.9284; clf P 0.921
+  R 0.875 F1 0.897; fit 5.3s, latency 7.46±1.56 ms/img.
+- Observation vs autoencoder: PaDiM improves pixel AUROC by +0.28/+0.19/+0.36 and
+  AUPRO by +0.41/+0.43/+0.53 on the three categories, with ~50x shorter fit; overlay
+  hotspots are tight on defects instead of diffuse along edges.
+- Raw: `outputs/padim/{grid,bottle,transistor}/result.json`
