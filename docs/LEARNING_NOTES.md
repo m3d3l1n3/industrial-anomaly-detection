@@ -43,6 +43,26 @@ background pixels: the PRO-vs-FPR curve is (0,0)→(0,0.5)→(1/24,0.5)→(1/24,
 area to FPR 0.3 = 67/240, normalized AUPRO = 67/72 ≈ 0.93. This exact case is
 `test_aupro_partial_coverage` in `tests/test_metrics.py`.
 
+## Autoencoders and reconstruction-based anomaly detection
+
+**Intuition.** Train a network to compress an image to a small code and expand it back
+(reconstruct). If you only ever show it *normal* products, it becomes good at
+reconstructing normal products. A defective input cannot be faithfully reconstructed
+through the bottleneck — the error is largest where the defect is.
+
+**Architecture in our project.** Encoder: four stride-2 convolutions
+(256x256 -> 16x16, channels 3->256). Decoder mirrors it. The bottleneck (16x16x256)
+forces the network to keep only what's typical.
+
+**From error to score.** Per-pixel squared error -> anomaly map; smooth it with a
+Gaussian (defects are regions, not single pixels) and take the maximum -> image score.
+
+**Where it breaks (our grid overlays show this).** The AE *blurs* fine detail it
+cannot encode — every sharp wire edge in the grid gets high error, defect or not.
+Metrics tell the same story: grid image AUROC 0.97 but pixel AUROC only 0.69 —
+ranking whole images works, localizing pixels fails. Feature-embedding methods
+(PaDiM, PatchCore) fix this by comparing *semantic features* instead of raw pixels.
+
 ## Threshold calibration
 
 **Intuition.** AUROC tells you the ranking is good, but to *classify* you must pick a
@@ -53,3 +73,28 @@ never exceed it; anomalies almost always do.
 
 **In our code.** `split_train_val` (seeded, from `train/good` only) +
 `calibrate_threshold` in `src/anomalab/metrics.py`.
+
+## Multivariate Gaussians (PaDiM)
+
+**Intuition.** For one image patch location (say "the patch 3 cells right, 2 down"),
+collect its CNN embeddings across all *normal* training images. Each embedding is a
+point in a 200-dim space. Normal patches cluster somewhere; a defective patch's
+embedding falls outside the cluster. A Gaussian models the cluster: a center (mean)
+and an ellipsoidal shape (covariance).
+
+**Math.** mu = average embedding; Sigma = covariance matrix: Sigma[i,j] tells how
+features i and j vary *together* (large positive = they rise and fall in sync).
+
+## Mahalanobis distance
+
+**Intuition.** Euclidean distance treats all directions equally. But if two features
+always change together (e.g., "greenness" and "leaf-ness"), moving along that joint
+direction is perfectly normal and should be cheap. Mahalanobis distance stretches
+space so that directions with *small* variance become expensive to move along and
+directions with large variance become cheap:
+D(x) = sqrt( (x - mu)^T Sigma^{-1} (x - mu) ).
+A test patch far from mu in a direction normals never vary = large D = anomaly.
+
+**In our code.** Estimated per patch location in `PaDiMDetector.fit`, applied with an
+einsum in `predict`. The `0.01 * I` regularization ("shrinkage") guarantees Sigma is
+invertible even with few training images per location.
