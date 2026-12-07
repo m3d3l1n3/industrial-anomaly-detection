@@ -5,11 +5,19 @@ Status keywords: [todo] [doing] [done] [blocked]
 
 ## Phase 1 — Foundation & dataset
 - [done] Inspect environment: Python 3.13.14, RTX 4070 (16 GB, driver CUDA 13.5), 16 cores.
-- [doing] Environment: venv `.venv/`, PyTorch cu128 wheels installing.
-- [ ] Download MVTec AD (see `datasets/mvtec_ad.md` for the reproducible script).
-- [ ] Dataset module: category loading, train/test split honoring directory layout.
-- [ ] Visualization script: normal vs anomalous images + masks for grid, bottle, transistor.
-- [ ] Leakage guard: only `train/` (normal) feeds fitting; test used exclusively for eval.
+- [done] Environment: venv `.venv/` with torch 2.11.0+cu128 / torchvision 0.26.0+cu128,
+  CUDA verified on RTX 4070 Ti SUPER; remaining deps (opencv, scipy, scikit-learn,
+  matplotlib, pytest, tqdm) installed. `requirements.txt` pinned.
+- [blocked] Download MVTec AD: official download is form-gated (name+email at
+  mvtec.com). Waiting for the user to obtain the archive; `scripts/download_mvtec.py`
+  extracts + sanity-checks it. A synthetic MVTec-layout fixture
+  (`scripts/make_synthetic_mvtec.py`) stands in until then.
+- [done] Dataset module `src/anomalab/dataset.py`: layout discovery with leakage
+  guards (train must be `good`-only), ImageNet-normalized tensors, binary masks,
+  deterministic train fit/val split for threshold calibration.
+- [done] Visualization script `scripts/explore_dataset.py`: per-split stats +
+  image | mask | overlay grids (verified on the synthetic fixture).
+- [done] Leakage guard: only `train/` (normal) feeds fitting; test used exclusively for eval.
 
 ## Phase 2 — Evaluation infrastructure
 - [ ] Metrics: image AUROC, pixel AUROC, AP, AUPRO (documented definition), P/R/F1 at

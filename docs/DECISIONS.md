@@ -8,3 +8,9 @@ Format: date — decision — rationale — consequences.
 - 2026-12-07 — Own implementation of core algorithms in `src/anomalab/`.
   Rationale: project requires implementing PaDiM/PatchCore ourselves; anomalib only
   as a validation reference.
+- 2026-12-07 — Synthetic MVTec-layout fixture for tests/smoke runs.
+  Rationale: official download is form-gated and cannot be scripted; the fixture keeps
+  the pipeline testable. It must never produce benchmark numbers.
+- 2026-12-07 — Threshold calibration split comes from `train/` (deterministic, seeded),
+  disjoint from fitting data and from `test/`. Rationale: test set must never influence
+  thresholds (leakage).
