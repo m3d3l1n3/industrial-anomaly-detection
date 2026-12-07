@@ -1,0 +1,223 @@
+"""Evaluation metrics for anomaly detection and localization.
+
+Definitions implemented here:
+
+- **Image-level AUROC**: probability that a random anomalous image scores higher than a
+  random normal image. Computed with scikit-learn's rank-based implementation.
+- **Average precision (AP)**: area under the precision-recall curve (sklearn).
+- **Pixel-level AUROC**: same as above over flattened anomaly maps vs binary GT masks.
+- **AUPRO** (area under the per-region overlap curve, MVTec-style): for a threshold t,
+  the per-region overlap PRO(t) is the average, over all GT connected components C, of
+  the fraction of C's pixels where the map >= t. The false positive rate FPR(t) is the
+  fraction of *background* (non-defect) pixels where the map >= t. AUPRO is the area
+  under PRO(t) vs FPR(t), integrating FPR only up to ``fpr_limit`` (default 0.3, the
+  convention used by MVTec's official evaluation and anomalib) and normalizing by that
+  limit, so a perfect model scores 1.0. Unlike pixel AUROC, AUPRO does not let one huge
+  correctly-detected defect compensate for many missed small ones.
+- **Precision/recall/F1** at a fixed threshold, for both images (score vs label) and
+  pixels (map vs mask).
+
+All functions take numpy arrays; anomaly maps and masks must have identical shapes.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+from scipy import ndimage
+from sklearn.metrics import average_precision_score, roc_auc_score
+
+__all__ = [
+    "image_auroc",
+    "image_ap",
+    "pixel_auroc",
+    "pixel_ap",
+    "aupro",
+    "classification_at_threshold",
+    "pixel_stats_at_threshold",
+    "calibrate_threshold",
+]
+
+
+# ---------------------------------------------------------------- image level
+
+def image_auroc(labels: np.ndarray, scores: np.ndarray) -> float:
+    """AUROC from binary labels (0 normal, 1 anomalous) and anomaly scores."""
+    labels, scores = _as_1d(labels), _as_1d(scores)
+    _check_binary_labels(labels)
+    if len(np.unique(labels)) < 2:
+        raise ValueError("AUROC needs both classes present")
+    return float(roc_auc_score(labels, scores))
+
+
+def image_ap(labels: np.ndarray, scores: np.ndarray) -> float:
+    """Average precision from binary labels and anomaly scores."""
+    labels, scores = _as_1d(labels), _as_1d(scores)
+    _check_binary_labels(labels)
+    return float(average_precision_score(labels, scores))
+
+
+# ---------------------------------------------------------------- pixel level
+
+def pixel_auroc(maps: np.ndarray, masks: np.ndarray) -> float:
+    """Pixel AUROC over flattened maps/maps-binary-masks. Inputs: (N,H,W)."""
+    maps, masks = _flatten_pairs(maps, masks)
+    return float(roc_auc_score(masks, maps))
+
+
+def pixel_ap(maps: np.ndarray, masks: np.ndarray) -> float:
+    """Pixel average precision. Inputs: (N,H,W)."""
+    maps, masks = _flatten_pairs(maps, masks)
+    return float(average_precision_score(masks, maps))
+
+
+def aupro(maps: np.ndarray, masks: np.ndarray, fpr_limit: float = 0.3) -> float:
+    """Area under the per-region overlap curve (see module docstring).
+
+    Inputs: ``maps`` (N,H,W) float anomaly maps and ``masks`` (N,H,W) binary GT.
+    """
+    maps, masks = np.asarray(maps, dtype=np.float64), (np.asarray(masks) > 0.5)
+    if maps.shape != masks.shape:
+        raise ValueError(f"shape mismatch: {maps.shape} vs {masks.shape}")
+
+    # Collect (map_value, is_bg, component_id) over all images in one pass.
+    vals, region_ids = [], []
+    next_id = 0
+    for m, g in zip(maps, masks):
+        labeled, n = ndimage.label(g)
+        ids = labeled.astype(np.int64)
+        # Offset component ids so they are unique across images; 0 stays background.
+        ids[ids > 0] += next_id
+        next_id += n
+        vals.append(m.ravel())
+        region_ids.append(ids.ravel())
+    vals = np.concatenate(vals)
+    region_ids = np.concatenate(region_ids)
+    is_bg = region_ids == 0
+
+    # Region sizes and background size. Component ids are 1-based (0 = background),
+    # so shift to 0-based before bincount to keep arrays exactly next_id long.
+    region_sizes = np.bincount(region_ids[region_ids > 0] - 1, minlength=next_id)
+    n_bg = int(is_bg.sum())
+    if next_id == 0 or n_bg == 0:
+        raise ValueError("AUPRO needs at least one GT component and background pixels")
+
+    # Sweep thresholds from the data (descending unique values). The curve runs
+    # from t=+inf (FPR=0, PRO=0) to t=-inf (FPR=1, PRO=1); both PRO and FPR are
+    # non-decreasing as the threshold lowers.
+    order = np.argsort(-vals, kind="stable")
+    sorted_vals = vals[order]
+    sorted_regions = region_ids[order]
+    sorted_bg = is_bg[order]
+
+    region_hits = np.zeros(next_id, dtype=np.int64)
+    bg_fp = 0
+    pros, fprs = [0.0], [0.0]  # t = +inf: nothing positive
+    # Group consecutive equal values (sorted_vals is descending, so each group is
+    # the set of pixels that newly become positive when the threshold passes v).
+    i, n_vals = 0, len(sorted_vals)
+    while i < n_vals:
+        j = i
+        while j < n_vals and sorted_vals[j] == sorted_vals[i]:
+            j += 1
+        block_regions = sorted_regions[i:j]
+        block_bg = sorted_bg[i:j]
+        hits = np.bincount(block_regions[block_regions > 0] - 1, minlength=next_id)
+        region_hits += hits
+        bg_fp += int(block_bg.sum())
+        pros.append(float((region_hits / region_sizes).mean()))
+        fprs.append(bg_fp / n_bg)
+        i = j
+    # t = -inf: everything positive.
+    pros.append(1.0)
+    fprs.append(1.0)
+
+    pros = np.asarray(pros)
+    fprs = np.asarray(fprs)
+    # Integrate only up to fpr_limit, normalizing so max possible score is 1.
+    limit = min(fpr_limit, 1.0)
+    within = fprs <= limit
+    # Include the segment crossing the limit (linear interp of PRO at the limit).
+    if not within.all():
+        first_out = int(np.argmax(~within))
+        prev = first_out - 1
+        if fprs[first_out] > fprs[prev]:
+            frac = (limit - fprs[prev]) / (fprs[first_out] - fprs[prev])
+            interp_pro = pros[prev] + frac * (pros[first_out] - pros[prev])
+        else:
+            interp_pro = pros[first_out]
+        fprs_c = np.append(fprs[within], limit)
+        pros_c = np.append(pros[within], interp_pro)
+    else:
+        fprs_c, pros_c = fprs, pros
+    return float(np.trapezoid(pros_c, fprs_c) / limit)
+
+
+# ---------------------------------------------------------------- thresholds
+
+def classification_at_threshold(labels: np.ndarray, scores: np.ndarray, threshold: float) -> dict:
+    """Precision/recall/F1/accuracy for image-level classification at a threshold."""
+    labels, scores = _as_1d(labels).astype(bool), _as_1d(scores)
+    pred = scores >= threshold
+    tp = int((pred & labels).sum())
+    fp = int((pred & ~labels).sum())
+    fn = int((~pred & labels).sum())
+    tn = int((~pred & ~labels).sum())
+    precision = tp / (tp + fp) if tp + fp else 0.0
+    recall = tp / (tp + fn) if tp + fn else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+    return {
+        "threshold": float(threshold),
+        "tp": tp, "fp": fp, "fn": fn, "tn": tn,
+        "precision": precision, "recall": recall, "f1": f1,
+        "accuracy": (tp + tn) / max(len(labels), 1),
+    }
+
+
+def pixel_stats_at_threshold(maps: np.ndarray, masks: np.ndarray, threshold: float) -> dict:
+    """Pixel precision/recall/F1/Iou for binarized maps at a threshold."""
+    maps_f, masks_f = _flatten_pairs(maps, masks)
+    pred = maps_f >= threshold
+    gt = masks_f > 0.5
+    tp = int((pred & gt).sum())
+    fp = int((pred & ~gt).sum())
+    fn = int((~pred & gt).sum())
+    precision = tp / (tp + fp) if tp + fp else 0.0
+    recall = tp / (tp + fn) if tp + fn else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+    iou = tp / (tp + fp + fn) if tp + fp + fn else 0.0
+    return {"precision": precision, "recall": recall, "f1": f1, "iou": iou}
+
+
+def calibrate_threshold(val_scores: np.ndarray, q: float = 0.99) -> float:
+    """Image-level threshold from *validation normal* scores only.
+
+    Strategy: the q-th quantile of the normal-score distribution. Scores above it are
+    flagged anomalous. Validation data is a held-out split of the defect-free training
+    set, so the test set never influences the threshold. With few validation images a
+    high q lands just below the observed maximum, which tolerates the heaviest-tailed
+    normal scores; the min() guards only against numerical overshoot.
+    """
+    val_scores = _as_1d(val_scores)
+    if len(val_scores) == 0:
+        raise ValueError("no validation scores provided")
+    t = float(np.quantile(val_scores, q))
+    return min(t, float(val_scores.max()))
+
+
+# ---------------------------------------------------------------- internals
+
+def _as_1d(x) -> np.ndarray:
+    return np.asarray(x).ravel()
+
+
+def _check_binary_labels(labels: np.ndarray) -> None:
+    if not set(np.unique(labels)) <= {0, 1}:
+        raise ValueError("labels must be binary (0/1)")
+
+
+def _flatten_pairs(maps: np.ndarray, masks: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    maps = np.asarray(maps, dtype=np.float64)
+    masks = (np.asarray(masks) > 0.5).astype(np.int32)
+    if maps.shape != masks.shape:
+        raise ValueError(f"shape mismatch: {maps.shape} vs {masks.shape}")
+    return maps.ravel(), masks.ravel()

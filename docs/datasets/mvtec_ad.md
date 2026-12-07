@@ -26,5 +26,11 @@ bottle, transistor, cable, capsule, ...). Initial focus categories: **grid, bott
 - Fitting and threshold calibration may use `train/` + a held-out split of it only.
 - `test/` and `ground_truth/` are for evaluation only.
 
-(Per-category counts, defect-type lists, and real-data visualizations to be added
-once the archive is downloaded.)
+## Verified counts (extracted 2026-12-07, official archive)
+| category | train good | test good | test anomalous | defect types |
+|---|---|---|---|---|
+| grid | 264 | 21 | 57 | bent, broken, glue, metal_contamination, thread |
+| bottle | 209 | 20 | 63 | broken_large, broken_small, contamination |
+| transistor | 213 | 60 | 40 | bent_lead, cut_lead, damaged_case, misplaced |
+
+Visualization (`outputs/explore_mvtec.png`) confirms images, masks and overlays align.

@@ -14,3 +14,6 @@ Format: date — decision — rationale — consequences.
 - 2026-12-07 — Threshold calibration split comes from `train/` (deterministic, seeded),
   disjoint from fitting data and from `test/`. Rationale: test set must never influence
   thresholds (leakage).
+- 2026-12-07 — AUPRO integrates the PRO-vs-FPR curve up to FPR=0.3, normalized by 0.3.
+  Rationale: convention from MVTec official evaluation / anomalib; documented in
+  `evaluation/metrics.md`. A naive full-range integration would dilute differences.

@@ -8,10 +8,10 @@ Status keywords: [todo] [doing] [done] [blocked]
 - [done] Environment: venv `.venv/` with torch 2.11.0+cu128 / torchvision 0.26.0+cu128,
   CUDA verified on RTX 4070 Ti SUPER; remaining deps (opencv, scipy, scikit-learn,
   matplotlib, pytest, tqdm) installed. `requirements.txt` pinned.
-- [blocked] Download MVTec AD: official download is form-gated (name+email at
-  mvtec.com). Waiting for the user to obtain the archive; `scripts/download_mvtec.py`
-  extracts + sanity-checks it. A synthetic MVTec-layout fixture
-  (`scripts/make_synthetic_mvtec.py`) stands in until then.
+- [done] Download MVTec AD: official archive obtained (form-gated; user downloaded),
+  extracted to `data/mvtec_ad/` (15 categories) via `scripts/download_mvtec.py`;
+  counts verified against expectations, visualizations generated
+  (`outputs/explore_mvtec.png`).
 - [done] Dataset module `src/anomalab/dataset.py`: layout discovery with leakage
   guards (train must be `good`-only), ImageNet-normalized tensors, binary masks,
   deterministic train fit/val split for threshold calibration.
@@ -20,11 +20,12 @@ Status keywords: [todo] [doing] [done] [blocked]
 - [done] Leakage guard: only `train/` (normal) feeds fitting; test used exclusively for eval.
 
 ## Phase 2 — Evaluation infrastructure
-- [ ] Metrics: image AUROC, pixel AUROC, AP, AUPRO (documented definition), P/R/F1 at
-  calibrated threshold, latency.
-- [ ] Threshold calibration from held-out normal training data only.
-- [ ] Heatmap + overlay utilities.
-- [ ] Unit tests with synthetic inputs where practical.
+- [done] Metrics: image AUROC, pixel AUROC, AP, AUPRO (documented definition), P/R/F1 at
+  calibrated threshold. Latency measurement still to be added with benchmarking.
+- [done] Threshold calibration from held-out normal training data only
+  (`calibrate_threshold`, q=0.99 quantile of val-normal scores).
+- [done] Heatmap + overlay utilities (`src/anomalab/viz.py`).
+- [done] Unit tests with analytically known expected values (20/20 pass).
 
 ## Phase 3 — Autoencoder baseline
 - [ ] Simple conv AE; MSE reconstruction loss; error map → anomaly map.
