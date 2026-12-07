@@ -54,8 +54,10 @@ Status keywords: [todo] [doing] [done] [blocked]
 - [ ] VisA as secondary dataset (optional; defer behind demo if time is short).
 
 ## Phase 7 — Demo & finalization
-- [ ] Gradio UI: method + category selection, upload, score, class, heatmap/overlay, latency.
-- [ ] README polish, final docs, presentation rehearsal.
+- [done] Gradio demo (`scripts/demo.py`): method + category selectors, upload,
+  score/classification/heatmap/overlay/latency; verified serving + predictions.
+- [done] README.md (setup, usage, results, layout).
+- [ ] Final presentation rehearsal material (PRESENTATION.md is drafted).
 
 Optional (only after core is done): more categories, lighting robustness, custom photos,
 speed optimization, extra methods.

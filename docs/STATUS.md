@@ -1,38 +1,37 @@
 # Status
 
-Last updated: 2026-12-07 (Phases 1–6 core complete: 7-category, 3-method benchmark)
+Last updated: 2026-12-07 (Phases 1–7 core complete — project definition of done met)
 
 ## Completed
-- Phases 1–5 (see previous entries + git log): dataset, metrics, AE, PaDiM,
-  PatchCore — all tested and benchmarked on grid/bottle/transistor.
-- Phase 6 core — extended benchmark: carpet, leather, cable, capsule added
-  (7 categories × 3 methods). 7-category means: image AUROC
-  AE 0.713 / PaDiM 0.957 / PatchCore 0.995; AUPRO 0.479 / 0.930 / 0.941.
-  Summary figure `outputs/benchmark/summary_7cat.png`; full numbers in
-  `docs/evaluation/experiments.md`.
-- Failure analysis on cable (PaDiM swap blind spot), carpet (AE at chance),
-  capsule, PatchCore/carpet — grids under `outputs/<method>/<cat>/failures.png`.
-- PRESENTATION.md fleshed out with results + Q&A.
+- Phases 1–6 (dataset, metrics, AE/PaDiM/PatchCore, 7-category benchmark, failure
+  analysis, plots) — see experiments.md and git log.
+- Phase 7 core — Gradio demo (`scripts/demo.py`, verified serving + correct
+  predictions on a real defect image) and README.md.
+
+## Definition-of-done checklist
+- [x] Reproducible setup + dataset preparation (README, scripts/download_mvtec.py)
+- [x] ≥2 meaningful approaches implemented and compared (3, own implementations)
+- [x] Scores, classifications, localized heatmaps produced by all methods
+- [x] Actual quantitative benchmarks (7 categories, logged, no fabrication)
+- [x] Evaluation avoids leakage (val split from train only)
+- [x] Working demo interface (Gradio)
+- [x] Setup/usage/architecture/algorithm documentation (README + docs/)
+- [x] Learning + presentation material (LEARNING_NOTES, PRESENTATION with Q&A)
 
 ## Current state
-- Core benchmarking done. Remaining: Phase 7 (Gradio demo, README), optional
-  VisA extension, final presentation prep.
+- Core project is complete and committable as a portfolio piece.
 
-## Known issues
-- PatchCore latency/fit cost (documented trade-offs); no approximate NN index.
-
-## Next recommended action
-1. Phase 7 — Gradio demo (`scripts/demo.py`): method + category selectors, image
-   upload, score/class/heatmap/overlay/latency. Load fitted detectors from
-   `outputs/<method>/<category>/model.pt|pth`.
-2. README.md for GitHub.
-3. Optional: VisA (secondary dataset), remaining 8 MVTec categories.
+## Optional extensions (not required for completion)
+- VisA secondary dataset; remaining 8 MVTec categories; lighting robustness;
+  PatchCore Eq. 7 reweighting; batched inference; EfficientAD (reference only).
 
 ## How to verify
 ```bash
 .venv/Scripts/python.exe -m pytest tests/ -q
 .venv/Scripts/python.exe scripts/compare_results.py --methods autoencoder padim patchcore --categories grid bottle transistor carpet leather cable capsule
+.venv/Scripts/python.exe scripts/demo.py   # UI at http://127.0.0.1:7860
 ```
+
 
 
 
