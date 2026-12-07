@@ -37,5 +37,5 @@ MVTec AD (Bergmann et al., 2021) is the standard benchmark for this setting.
 
 ## Definition of done
 
-See `../AGENTS.md` and the project brief. In short: reproducible pipeline, ≥2 real methods
+Definition of done in short: reproducible pipeline, ≥2 real methods
 compared with honest benchmarks, scores + maps + UI, solid docs the student can defend from.
