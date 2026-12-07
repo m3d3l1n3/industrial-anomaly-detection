@@ -45,9 +45,13 @@ Status keywords: [todo] [doing] [done] [blocked]
 - [done] Verified on grid/bottle/transistor; best method overall in our benchmark.
 
 ## Phase 6 — Benchmarking
-- [ ] grid, bottle, transistor first; extend categories if time allows.
-- [ ] Compare detection, localization, latency, fit time, memory, failure cases.
-- [ ] VisA as secondary dataset (cross-dataset, not zero-shot claims).
+- [done] 7 categories (grid, bottle, transistor, carpet, leather, cable, capsule),
+  3 methods, consistent protocol (seed 0, 256px, q=0.99 val threshold).
+- [done] Detection, localization, latency, fit time compared; plots in
+  `outputs/benchmark/summary_7cat.png`.
+- [done] Failure-case analysis (worst FP/FN grids) on cable (PaDiM swap blind spot),
+  carpet (AE at chance), capsule, PatchCore/carpet.
+- [ ] VisA as secondary dataset (optional; defer behind demo if time is short).
 
 ## Phase 7 — Demo & finalization
 - [ ] Gradio UI: method + category selection, upload, score, class, heatmap/overlay, latency.

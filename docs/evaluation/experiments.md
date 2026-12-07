@@ -56,3 +56,27 @@ the docs unless they trace back to an entry here.**
   and AUPRO +0.010/+0.005/+0.020 over PaDiM — at ~4-5x PaDiM's latency and ~100x its
   fit time (greedy k-center + per-image NN search are the costs).
 - Raw: `outputs/patchcore/{grid,bottle,transistor}/result.json`
+
+## 2026-12-07 — Extended benchmark: carpet, leather, cable, capsule (all 3 methods)
+- Commands: `python scripts/run_{autoencoder,padim,patchcore}.py --category {carpet,leather,cable,capsule}`
+(same configs as above; ~58 min total, sequential for clean latency)
+- Results (image AUROC / pixel AUROC / AUPRO / latency ms / fit s):
+  - carpet: AE 0.532/0.567/0.241/2.5/370 | PaDiM 0.996/0.988/0.943/7.0/6.5 | PC 0.985/0.989/0.933/39.4/424
+  - leather: AE 0.935/0.834/0.632/2.3/272 | PaDiM 1.000/0.991/0.977/6.8/5.1 | PC 1.000/0.992/0.975/37.4/429
+  - cable: AE 0.569/0.684/0.384/3.4/324 | PaDiM 0.887/0.970/0.897/7.1/5.7 | PC 0.996/0.986/0.940/38.8/376
+  - capsule: AE 0.568/0.837/0.692/2.0/309 | PaDiM 0.880/0.982/0.915/7.9/5.5 | PC 0.989/0.989/0.927/35.3/284
+- 7-category means (grid, bottle, transistor + the four above):
+  image AUROC — AE 0.713, PaDiM 0.957, PatchCore 0.995.
+  pixel AUROC — AE 0.715, PaDiM 0.979, PatchCore 0.985.
+  AUPRO — AE 0.479, PaDiM 0.930, PatchCore 0.941.
+- Failure analysis (`scripts/analyze_failures.py`):
+  - PaDiM on cable: worst false negatives are `cable_swap` defects (scores ~37 vs
+    good ~82) — wires swapped between positions look locally normal; per-location
+    Gaussians miss the global inconsistency. PatchCore fixes this (0.996) because its
+    memory bank is shared across locations. See `outputs/padim/cable/failures.png`.
+  - AE on carpet: image AUROC 0.53 (chance) — reconstruction error does not
+    separate defects on stochastic texture. See `outputs/autoencoder/carpet/failures.png`.
+  - PaDiM on capsule (0.880 img AUROC): misranks structurally plausible defects.
+  - PatchCore on carpet (0.985) FPs: good carpets with unusual yarn patterns.
+- Figures: `outputs/benchmark/summary_7cat.png` (all metrics, latency, fit time).
+- Raw: `outputs/{autoencoder,padim,patchcore}/{carpet,leather,cable,capsule}/result.json`

@@ -1,38 +1,38 @@
 # Status
 
-Last updated: 2026-12-07 (Phases 1–5 complete: all three methods benchmarked)
+Last updated: 2026-12-07 (Phases 1–6 core complete: 7-category, 3-method benchmark)
 
 ## Completed
-- Environment + docs + repo (see git log).
-- Phase 1 — dataset pipeline (real MVTec AD in `data/mvtec_ad/`, leakage guards).
-- Phase 2 — metrics (AUROC/AP/AUPRO, threshold calibration) + heatmap viz; 32 tests.
-- Phase 3 — autoencoder baseline. grid/bottle/transistor image AUROC 0.97/0.86/0.56.
-- Phase 4 — PaDiM. image AUROC 0.96/1.00/0.98, AUPRO 0.91/0.94/0.93, fit 3–5 s.
-- Phase 5 — PatchCore (k-center coreset, coverage-tested). image AUROC
-  0.99/1.00/1.00, AUPRO 0.92/0.94/0.95 — best overall; latency 28–33 ms, fit 4–6 min
-  (k-center dominated).
-- All results in `docs/evaluation/experiments.md`; comparison table via:
-  `python scripts/compare_results.py --methods autoencoder padim patchcore --categories grid bottle transistor`
+- Phases 1–5 (see previous entries + git log): dataset, metrics, AE, PaDiM,
+  PatchCore — all tested and benchmarked on grid/bottle/transistor.
+- Phase 6 core — extended benchmark: carpet, leather, cable, capsule added
+  (7 categories × 3 methods). 7-category means: image AUROC
+  AE 0.713 / PaDiM 0.957 / PatchCore 0.995; AUPRO 0.479 / 0.930 / 0.941.
+  Summary figure `outputs/benchmark/summary_7cat.png`; full numbers in
+  `docs/evaluation/experiments.md`.
+- Failure analysis on cable (PaDiM swap blind spot), carpet (AE at chance),
+  capsule, PatchCore/carpet — grids under `outputs/<method>/<cat>/failures.png`.
+- PRESENTATION.md fleshed out with results + Q&A.
 
 ## Current state
-- All three required methods implemented, tested (32/32), benchmarked on 3 categories.
+- Core benchmarking done. Remaining: Phase 7 (Gradio demo, README), optional
+  VisA extension, final presentation prep.
 
 ## Known issues
-- PatchCore latency (NN search, no approximate index) and fit time (k-center) are the
-  main costs; documented trade-offs.
-- Per-image predict calls don't batch the backbone forward.
+- PatchCore latency/fit cost (documented trade-offs); no approximate NN index.
 
 ## Next recommended action
-- Phase 6 — extend benchmarking: a few more categories (e.g. carpet, leather, cable,
-  capsule), failure-case analysis (worst-scored images per method), benchmark plots.
-  Optional: VisA as secondary dataset.
-- Phase 7 — Gradio demo (method + category selection, upload, score/heatmap/latency),
-  README, presentation material.
+1. Phase 7 — Gradio demo (`scripts/demo.py`): method + category selectors, image
+   upload, score/class/heatmap/overlay/latency. Load fitted detectors from
+   `outputs/<method>/<category>/model.pt|pth`.
+2. README.md for GitHub.
+3. Optional: VisA (secondary dataset), remaining 8 MVTec categories.
 
 ## How to verify
 ```bash
 .venv/Scripts/python.exe -m pytest tests/ -q
-.venv/Scripts/python.exe scripts/compare_results.py --methods autoencoder padim patchcore --categories grid bottle transistor
+.venv/Scripts/python.exe scripts/compare_results.py --methods autoencoder padim patchcore --categories grid bottle transistor carpet leather cable capsule
 ```
+
 
 
