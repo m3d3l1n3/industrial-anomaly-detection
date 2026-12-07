@@ -39,8 +39,10 @@ Status keywords: [todo] [doing] [done] [blocked]
 - [done] Verified on grid/bottle/transistor; clearly beats the AE baseline.
 
 ## Phase 5 — PatchCore
-- [ ] Patch embeddings, memory bank, coreset subsampling, k-NN scoring, maps.
-- [ ] Document memory/compute trade-offs.
+- [done] Locally aware patch embeddings (3x3 avg-pool), memory bank, greedy k-center
+  coreset (coverage test vs random), k-NN scoring, maps.
+- [done] Memory/compute trade-offs documented (docs/algorithms/patchcore.md).
+- [done] Verified on grid/bottle/transistor; best method overall in our benchmark.
 
 ## Phase 6 — Benchmarking
 - [ ] grid, bottle, transistor first; extend categories if time allows.

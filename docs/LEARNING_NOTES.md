@@ -98,3 +98,28 @@ A test patch far from mu in a direction normals never vary = large D = anomaly.
 **In our code.** Estimated per patch location in `PaDiMDetector.fit`, applied with an
 einsum in `predict`. The `0.01 * I` regularization ("shrinkage") guarantees Sigma is
 invertible even with few training images per location.
+
+## Memory banks, k-NN, and coresets (PatchCore)
+
+**Memory bank.** Instead of summarizing normality with a parametric model (a Gaussian
+per location, as in PaDiM), just *store* the patch embeddings of every normal training
+image. At test time, embed the test patch and ask: "is there any normal patch like
+this?" — the distance to the nearest stored patch is the anomaly score. Non-parametric:
+no distribution assumption, and every normal training patch can vouch for a test patch.
+
+**k-NN scoring.** Formally 1-nearest-neighbour: s(patch) = min over bank of
+||patch - bank_i||. One anomalous patch → anomalous image (why the max over patches).
+
+**Why subsample.** The bank grows with dataset size (grid: 270k patches x 1536 dims
+≈ 1.7 GB) and every test patch must search it. Storing fewer, better-chosen patches
+keeps inference fast.
+
+**Coreset (greedy k-center).** Pick the point farthest from everything chosen so far,
+repeat k times. This "farthest-point sampling" guarantees the selected set covers the
+feature space: every original point is close to some selected point. Random subsampling
+instead loses whole clusters (paper Fig. 3) — test patches from a missing cluster get
+wrongly flagged. Our `test_greedy_kcenter_covers_better_than_random` verifies the
+coverage property on toy clustered data.
+
+**Trade-off.** k-center costs O(M*k) distance computations at fit time; random is
+instant. With our dataset sizes k-center takes seconds-to-minutes on GPU — worth it.

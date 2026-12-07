@@ -41,3 +41,18 @@ the docs unless they trace back to an entry here.**
   AUPRO by +0.41/+0.43/+0.53 on the three categories, with ~50x shorter fit; overlay
   hotspots are tight on defects instead of diffuse along edges.
 - Raw: `outputs/padim/{grid,bottle,transistor}/result.json`
+
+## 2026-12-07 — PatchCore, grid + bottle + transistor
+- Command: `python scripts/run_patchcore.py --category {grid,bottle,transistor}`
+- Config: image_size=256, layers (layer2, layer3), coreset_ratio=0.1, pool 3x3,
+  seed=0, val_ratio=0.1, threshold q=0.99 on val normals
+- grid: image AUROC 0.9933, pixel AUROC 0.9792, AUPRO 0.9217; clf P 0.982 R 0.965
+  F1 0.973; fit 379.8s (k-center dominated), latency 33.07±1.81 ms/img.
+- bottle: image AUROC 1.0000, pixel AUROC 0.9874, AUPRO 0.9437; clf P 1.000 R 0.984
+  F1 0.992; fit 256.0s, latency 28.20±1.60 ms/img.
+- transistor: image AUROC 0.9996, pixel AUROC 0.9747, AUPRO 0.9480; clf P 0.800
+  R 1.000 F1 0.889; fit 243.8s, latency 31.12±4.90 ms/img.
+- Observation: PatchCore is best on nearly all metrics — image AUROC +0.028/+0.005/+0.023
+  and AUPRO +0.010/+0.005/+0.020 over PaDiM — at ~4-5x PaDiM's latency and ~100x its
+  fit time (greedy k-center + per-image NN search are the costs).
+- Raw: `outputs/patchcore/{grid,bottle,transistor}/result.json`
