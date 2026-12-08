@@ -3,6 +3,11 @@
 Timing: ~3:45 speech + ~1:00 live demo + ~0:15 buffer. 8 slides max.
 Rule for 5 minutes: ONE slide per method, ONE results table, ONE failure case.
 
+**Optional add-on: 90-second code walkthrough** (if your slot is closer to 6–7
+minutes, or if the professor asks to see the code). Script below — integrate it
+between the results slide and the demo, and trim the failure-case narration to
+compensate.
+
 ---
 
 ## Speech script (with slide cues and timings)
@@ -93,6 +98,57 @@ a working demo. The code, all results, and documentation are public. Thank you."
 4. Optionally switch to the autoencoder and re-upload the broken bottle: "the
    baseline calls this NORMAL — that's the 0.86 versus 1.0 gap from the table."
    *(Strong closer if time permits; skip if tight.)*
+
+---
+
+## Code walkthrough (90 seconds, optional)
+
+**Format advice:** use screenshots as slides, not a live editor — fonts, scrolling
+and zooming eat your time. Three slides, ~30 seconds each. Everything shown here is
+heavily commented in the repo, so anyone can follow along afterwards.
+
+### Slide A — the shared interface + PaDiM's core (`padim.py::fit`, ~35s)
+
+Show: the five-line block of `fit()` that estimates the Gaussians
+(mean → centered → covariance einsum → `0.01 * eye` → invert).
+
+Say:
+"All three detectors implement the same contract — `fit` on defect-free data,
+`predict` returns a score and a map — which is what makes the comparison fair.
+Here's the entire PaDiM 'training'. Four lines: per patch location, the mean of the
+training embeddings; the sample covariance via one einsum — an outer product
+summed over images; add a small diagonal — shrinkage, so the covariance is
+invertible with few samples; and invert once, because the Mahalanobis distance at
+test time only ever needs the inverse. That's the whole model — no gradient
+descent, which is why fitting takes three seconds."
+
+### Slide B — PatchCore's coreset (`patchcore.py::_greedy_kcenter`, ~30s)
+
+Show: the k-center loop (the `for` loop with `d2min.argmax()` and the
+`||a−b||² = ||a||² + ||b||² − 2a·b` update).
+
+Say:
+"PatchCore's signature piece is the greedy coreset. We keep, for every patch in the
+memory bank, its distance to the nearest already-selected point. Each iteration we
+take the farthest one — the least-covered point — and shrink everyone's distance
+with one matrix-vector product, using the squared-norm-minus-twice-dot-product
+identity, so no Python loop over pairs. Repeat to ten percent. Random subsampling
+would drop whole clusters; this guarantees coverage. There is a unit test that
+verifies exactly this property on clustered toy data."
+
+### Slide C — the leakage guard + metrics (`metrics.py`, ~25s)
+
+Show: `calibrate_threshold` (3 lines) and mention `aupro`.
+
+Say:
+"And this is why the evaluation is honest: the classification threshold is the 99th
+percentile of scores on held-out *training* normals — three lines, test data never
+involved. The AUPRO metric sweeps all thresholds in one sorted pass over pixels and
+integrates per-region overlap — its unit test checks an analytically hand-computed
+case, so the numbers you saw are provably what I claim they are. Thirty-two tests
+like that cover the whole pipeline."
+
+**Transition to demo:** "So that's the code — let me show it running."
 
 ---
 
@@ -211,12 +267,13 @@ scientifically interesting — augmentation or feature adaptation."
 
 ---
 
-## Slide list (8 slides)
+## Slide list (8 slides, +3 if the code walkthrough is included)
 1. Title
 2. Problem & setting (MVTec AD, one-class, what the system outputs)
 3. Three methods (one compact diagram: AE / PaDiM / PatchCore)
 4. Evaluation methodology (metrics + no-leakage threshold)
 5. Results table (7-category means) + `outputs/benchmark/summary_7cat.png`
 6. Failure case (cable_swap figure)
-7. Demo (live)
-8. Conclusion + repo link
+7. Code walkthrough (optional: A — PaDiM fit, B — k-center coreset, C — threshold guard)
+8. Demo (live)
+9. Conclusion + repo link
