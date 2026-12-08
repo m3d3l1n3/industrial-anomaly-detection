@@ -37,6 +37,14 @@ __all__ = ["PaDiMDetector"]
 
 
 class PaDiMDetector:
+    """PaDiM detector: per-patch multivariate Gaussians + Mahalanobis scoring.
+
+    Fitted state:
+    - projection: which of the 1536 merged channels we randomly kept (n_dims,)
+    - mu: per-location Gaussian means, (L, n_dims) where L = h*w patch locations
+    - inv_cov: per-location inverse covariances, (L, n_dims, n_dims)
+    """
+
     def __init__(
         self,
         image_size: int = 256,
@@ -49,6 +57,8 @@ class PaDiMDetector:
         self.layers = layers
         self.n_dims = n_dims
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        # `backbone` can be injected so PaDiM and PatchCore share one network instance
+        # (same weights, one memory footprint) when benchmarking both.
         self.backbone = backbone or BackboneFeatures(layers, device=self.device)
         self.projection: torch.Tensor | None = None  # (n_dims,) selected channel indices
         self.mu: torch.Tensor | None = None  # (L, n_dims) per-patch Gaussian means
@@ -58,45 +68,79 @@ class PaDiMDetector:
     # ------------------------------------------------------------------ fit
     @torch.no_grad()
     def _embed(self, images: torch.Tensor) -> torch.Tensor:
-        """images (B,3,H,W) -> patch embeddings (B, n_dims, h, w)."""
+        """images (B,3,H,W) -> patch embeddings (B, n_dims, h, w).
+
+        Runs the frozen backbone, merges layer2+layer3 at layer2's resolution, and
+        keeps only the randomly selected `n_dims` channels (created once, then reused
+        — the seed makes the choice identical across fit and predict).
+        """
         feats = self.backbone.extract(images)
         # Merge at the resolution of the first (highest-resolution) requested layer.
         target = (feats[0].shape[2], feats[0].shape[3])
-        merged = merge_multi_layer(feats, target)  # (B, C, h, w)
+        merged = merge_multi_layer(feats, target)  # (B, C_total, h, w)
         if self.projection is None:
+            # Random dimension selection (PaDiM paper): pick n_dims random channels.
+            # Fewer dims -> covariance estimation is stable and invertible with the
+            # few training images we have. Seeded generator => reproducible choice.
             g = torch.Generator().manual_seed(0)
             perm = torch.randperm(merged.shape[1], generator=g)
             self.projection = perm[: self.n_dims].to(self.device)
         self.map_size = target
+        # Indexing with a LongTensor on dim 1 selects exactly those channels.
         return merged[:, self.projection, :, :]
 
     @torch.no_grad()
     def fit(self, train_dataset: Dataset, batch_size: int = 16, **_unused) -> dict:
-        """Estimate per-patch Gaussians from defect-free training images."""
+        """Estimate per-patch Gaussians from defect-free training images.
+
+        Shape journey (256px input, defaults): backbone gives (B, 200, 32, 32) per
+        batch -> concatenated (N, 200, 32, 32) -> rearranged to (L=1024, N, 200):
+        for EACH of the 1024 patch locations we stack the N training embeddings.
+        Then per location: mean over N (mu), sample covariance over N (Sigma),
+        regularize, invert. No gradient anywhere — this is pure statistics.
+        """
         loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=False, num_workers=0)
         embeddings = [self._embed(batch["image"].to(self.device)) for batch in loader]
         e = torch.cat(embeddings)  # (N, D, h, w)
         n, d, h, w = e.shape
-        e = e.permute(2, 3, 0, 1).reshape(h * w, n, d)  # (L, N, D): L = h*w locations
+        # permute(2, 3, 0, 1): (N, D, h, w) -> (h, w, N, D), then merge h,w into L.
+        # Now dim 0 indexes patch LOCATION, dim 1 indexes the training image.
+        e = e.permute(2, 3, 0, 1).reshape(h * w, n, d)  # (L, N, D)
 
-        mu = e.mean(dim=1)  # (L, D)
-        centered = e - mu.unsqueeze(1)
+        mu = e.mean(dim=1)  # (L, D): average embedding per location
+        centered = e - mu.unsqueeze(1)  # broadcast subtract each location's mean
+        # Sample covariance per location: sum_n centered[n] outer centered[n] / (n-1).
+        # einsum "lnd,lne->lde": for every location l, (D x N) @ (N x D) -> (D x D).
         cov = torch.einsum("lnd,lne->lde", centered, centered) / (n - 1)  # (L, D, D)
+        # Shrinkage regularization: add 0.01 on the diagonal. Without it, covariance
+        # matrices from few samples can be near-singular and the inverse explodes.
         cov += 0.01 * torch.eye(d, device=self.device)  # regularization (paper value)
+        # We store the INVERSE because predict only ever needs Sigma^{-1} in the
+        # Mahalanobis formula — inverting once here saves recomputing it per image.
         self.mu, self.inv_cov = mu, torch.linalg.inv(cov)
         return {"n_train": n, "locations": h * w, "dims": d}
 
     # -------------------------------------------------------------- predict
     @torch.no_grad()
     def predict(self, image: torch.Tensor) -> tuple[float, np.ndarray]:
-        """image (3,H,W) normalized -> (score, (H, W) anomaly map at image resolution)."""
+        """image (3,H,W) normalized -> (score, (H, W) anomaly map at image resolution).
+
+        Mahalanobis distance per patch location:
+            d2 = (x - mu) @ Sigma^{-1} @ (x - mu)^T
+        computed for all L locations at once with one einsum.
+        """
         self._check_fitted()
         e = self._embed(image.unsqueeze(0))  # (1, D, h, w)
         l = e.shape[2] * e.shape[3]
+        # Flatten spatial dims into locations and put features last: (1, L, D).
         x = e.flatten(2).transpose(1, 2)  # (1, L, D)
-        diff = x - self.mu.unsqueeze(0)  # (1, L, D)
+        diff = x - self.mu.unsqueeze(0)  # (1, L, D): deviation from normal mean
+        # "bld,ldm,blm->bl": for each batch item b and location l,
+        # d2[b,l] = sum_{d,m} diff[b,l,d] * inv_cov[l,d,m] * diff[b,l,m].
         d2 = torch.einsum("bld,ldm,blm->bl", diff, self.inv_cov, diff)
         amap = d2.sqrt().reshape(1, *self.map_size)[0].cpu().numpy()  # (h, w)
+        # Upsample the L=h*w distance grid to image resolution so the map aligns
+        # with pixels for visualization and pixel-level metrics.
         up = F.interpolate(
             torch.from_numpy(amap)[None, None], size=(self.image_size, self.image_size),
             mode="bilinear", align_corners=False,
@@ -109,6 +153,12 @@ class PaDiMDetector:
 
     # ---------------------------------------------------------------- persist
     def save(self, path: str | Path) -> None:
+        """Save the fitted statistical model (projection + mu + inv_cov).
+
+        Unlike the autoencoder there are no neural weights here — the "model" IS
+        the set of per-location Gaussians, ~164 MB of floats at default settings.
+        Tensors are moved to CPU before saving for portability.
+        """
         self._check_fitted()
         torch.save(
             {
@@ -125,6 +175,7 @@ class PaDiMDetector:
 
     @classmethod
     def load(cls, path: str | Path, device: str | None = None) -> "PaDiMDetector":
+        """Rebuild a fitted PaDiM from a checkpoint (mirrors save())."""
         ckpt = torch.load(path, map_location="cpu", weights_only=False)
         det = cls(
             image_size=ckpt["image_size"],

@@ -1,4 +1,8 @@
-"""Train the autoencoder baseline on one category and evaluate on its test set.
+"""Train the autoencoder on one category and evaluate on its test set.
+
+Same experiment-runner shape as run_padim.py / run_patchcore.py: fit on training
+normals, calibrate the threshold on validation normals (no test leakage), evaluate
+on the test set, persist results + model + overlays.
 
 Usage: python scripts/run_autoencoder.py --category bottle [--root data/mvtec_ad]
        [--epochs 50] [--image-size 256] [--seed 0] [--save-overlays 6]
@@ -35,11 +39,14 @@ def main() -> None:
     ap.add_argument("--out-dir", type=Path, default=Path("outputs/autoencoder"))
     args = ap.parse_args()
 
+    # Leakage-safe three-way split (see dataset.build_datasets).
     fit, val, test = build_datasets(
         args.root, args.category, image_size=args.image_size, val_ratio=args.val_ratio, seed=args.seed
     )
     print(f"{args.category}: fit={len(fit)} val={len(val)} test={len(test)}")
 
+    # The AE is the only method that actually optimizes weights during fit; val is
+    # passed in purely to monitor reconstruction error on unseen normals.
     det = AutoencoderDetector(image_size=args.image_size)
     t0 = time.perf_counter()
     det.fit(fit, val_dataset=val, epochs=args.epochs, seed=args.seed)
@@ -49,7 +56,7 @@ def main() -> None:
     val_scores = np.array([det.predict(val[i]["image"])[0] for i in range(len(val))])
     threshold = metrics.calibrate_threshold(val_scores, q=0.99)
 
-    # Evaluate on test.
+    # Evaluate on test: score, map, latency (CUDA-synchronized wall time).
     labels, scores, maps, masks = [], [], [], []
     latencies = []
     for i in range(len(test)):
@@ -95,7 +102,7 @@ def main() -> None:
         json.dump(result, f, indent=2)
     det.save(out_dir / "model.pth")
 
-    # Save overlays for the first few anomalous test images.
+    # Save overlays for the first few anomalous test images (denormalize first).
     saved = 0
     for i in range(len(test)):
         if saved >= args.save_overlays:

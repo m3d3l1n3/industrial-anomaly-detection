@@ -1,6 +1,9 @@
-"""Tests for PatchCore: k-center properties + detector smoke/separation tests.
+"""Tests for PatchCore: k-center coverage property + detector smoke/separation tests.
 
-Uses the real pretrained backbone (marked slow).
+Uses the real pretrained backbone (marked slow). The coverage test verifies the
+core claim of the PatchCore paper on toy clustered data: greedy k-center
+subsamples cover the feature space better (smaller worst-case distance) than
+random subsampling.
 """
 
 import numpy as np
@@ -14,7 +17,8 @@ pytestmark = pytest.mark.slow
 
 
 def test_greedy_kcenter_covers_better_than_random():
-    """On clustered toy data, k-center's max min-distance should beat random choice."""
+    """On clustered toy data (8 Gaussian clusters), the k-center subset's worst
+    point-to-subset distance must not exceed the best of 3 random draws'."""
     g = torch.Generator().manual_seed(3)
     clusters = torch.randn(8, 500, 16, generator=g) + torch.randn(8, 1, 16, generator=g) * 5
     data = clusters.reshape(-1, 16)
@@ -23,6 +27,8 @@ def test_greedy_kcenter_covers_better_than_random():
     device = sel.device
 
     def coverage(points):
+        """Worst-case distance from any data point to its nearest selected point —
+        the minimax objective k-center minimizes."""
         d2 = torch.cdist(data.to(device), points.to(device))
         return d2.min(dim=1).values.max().item()
 
@@ -36,6 +42,7 @@ def test_greedy_kcenter_covers_better_than_random():
 
 @pytest.fixture(scope="module")
 def detector(synthetic_root):
+    """Fit one shared PatchCore on the synthetic training normals (module-scoped)."""
     samples = find_samples(synthetic_root / "synthetic")
     train = MVTecDataset([s for s in samples if s.split == "train"], image_size=64)
     det = PatchCoreDetector(image_size=64, coreset_ratio=0.5, device="cpu")
@@ -44,6 +51,8 @@ def detector(synthetic_root):
 
 
 def test_fit_shapes(detector):
+    """The coreset size must equal ratio x memory_bank size, and the bank must have
+    the expected (coreset, dims) layout."""
     det, info = detector
     assert info["memory_bank"] == 10 * det.map_size[0] * det.map_size[1]
     assert info["coreset"] == max(1, round(info["memory_bank"] * 0.5))
@@ -51,6 +60,7 @@ def test_fit_shapes(detector):
 
 
 def test_predict_shapes(detector):
+    """predict() must return a scalar score and an image-sized map."""
     det, _ = detector
     score, amap = det.predict(torch.rand(3, 64, 64))
     assert isinstance(score, float) and score >= 0
@@ -59,6 +69,8 @@ def test_predict_shapes(detector):
 
 
 def test_normal_vs_anomalous_separation(detector, synthetic_root):
+    """Synthetic defects must score strictly above every normal image (full
+    fit -> k-NN scoring pipeline check)."""
     det, _ = detector
     samples = find_samples(synthetic_root / "synthetic")
     test = MVTecDataset([s for s in samples if s.split == "test"], image_size=64)
@@ -68,6 +80,7 @@ def test_normal_vs_anomalous_separation(detector, synthetic_root):
 
 
 def test_save_load_roundtrip(detector, tmp_path):
+    """Reloaded detector must produce identical scores."""
     det, _ = detector
     path = tmp_path / "patchcore.pt"
     det.save(path)

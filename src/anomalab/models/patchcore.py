@@ -47,6 +47,13 @@ __all__ = ["PatchCoreDetector"]
 
 
 class PatchCoreDetector:
+    """PatchCore detector: coreset-reduced memory bank + nearest-neighbour scoring.
+
+    Fitted state:
+    - bank: the coreset of patch embeddings, (K, C) — this IS the model
+    - map_size: (h, w) of the patch grid, needed to realign scores into a map
+    """
+
     def __init__(
         self,
         image_size: int = 256,
@@ -58,8 +65,8 @@ class PatchCoreDetector:
     ):
         self.image_size = image_size
         self.layers = layers
-        self.coreset_ratio = coreset_ratio
-        self.pool_size = pool_size
+        self.coreset_ratio = coreset_ratio  # target fraction of the bank to keep
+        self.pool_size = pool_size          # neighbourhood aggregation side (3 = 3x3)
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.backbone = backbone or BackboneFeatures(layers, device=self.device)
         self.bank: torch.Tensor | None = None  # (K, C) coreset patch embeddings
@@ -68,7 +75,15 @@ class PatchCoreDetector:
     # ------------------------------------------------------------------ fit
     @torch.no_grad()
     def _patch_embeddings(self, images: torch.Tensor) -> torch.Tensor:
-        """images (B,3,H,W) -> patch embeddings (B, C, h, w)."""
+        """images (B,3,H,W) -> patch embeddings (B, C, h, w).
+
+        Two steps beyond plain feature extraction (this is what "locally aware"
+        means in the paper):
+        1. 3x3 average pooling, stride 1: every feature cell is replaced by the mean
+           of its 3x3 neighbourhood. Same grid size (padding=1), but each cell now
+           encodes local context — bigger receptive field without downsampling.
+        2. Merge layer2+layer3 at layer2 resolution -> 1536-dim descriptor per cell.
+        """
         feats = self.backbone.extract(images)
         p, pad = self.pool_size, self.pool_size // 2
         pooled = [F.avg_pool2d(f, kernel_size=p, stride=1, padding=pad) for f in feats]
@@ -78,16 +93,25 @@ class PatchCoreDetector:
 
     @torch.no_grad()
     def fit(self, train_dataset: Dataset, batch_size: int = 8, seed: int = 0, **_unused) -> dict:
+        """Build the memory bank, then compress it with the greedy coreset.
+
+        Shape journey (256px input, 264 train images): per batch (B, 1536, 32, 32)
+        -> per batch flattened (B*1024, 1536) -> full bank (270k, 1536)
+        -> coreset (27k, 1536) moved to CPU for storage.
+        """
         loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=False, num_workers=0)
         parts = []
         for batch in loader:
             e = self._patch_embeddings(batch["image"].to(self.device))  # (B, C, h, w)
+            # Rearrange to a flat (patches, channels) matrix: each ROW is one patch's
+            # embedding — the layout k-center and k-NN both operate on.
             parts.append(e.permute(0, 2, 3, 1).reshape(-1, e.shape[1]))  # (B*h*w, C)
         bank = torch.cat(parts)  # (M, C) memory bank
         m = bank.shape[0]
         k = max(1, int(round(m * self.coreset_ratio)))
         coreset = self._greedy_kcenter(bank, k, seed)
-        self.bank = coreset.cpu()  # keep on CPU; moved to device in predict
+        # Stored on CPU: 27k x 1536 floats ~ 166 MB; moved to GPU only during predict.
+        self.bank = coreset.cpu()
         return {"memory_bank": m, "coreset": k, "dims": bank.shape[1]}
 
     @staticmethod
@@ -95,17 +119,30 @@ class PatchCoreDetector:
         """Greedy minimax k-center (farthest-point sampling).
 
         bank: (M, C) on GPU. Returns the selected (k, C) rows.
+
+        Algorithm: keep a running "distance to nearest selected point" for every
+        bank entry (d2min). Repeat k times: select the point with the LARGEST such
+        distance (it is the least-covered point), then shrink everyone's d2min with
+        the distance to the new center. The first center is random (seeded).
+
+        Cost: each iteration is one (M, C) @ (C,) matvec -> O(M*C); total O(M*C*k),
+        which runs in seconds-to-minutes on a GPU for our sizes.
         """
-        norms = bank.square().sum(dim=1)  # (M,)
+        norms = bank.square().sum(dim=1)  # (M,) squared L2 norms, reused every iteration
         d2min = torch.full((bank.shape[0],), float("inf"), device=bank.device)
         g = torch.Generator().manual_seed(seed)
         selected = torch.empty(k, dtype=torch.long)
         for i in range(k):
+            # Iteration 0: random start (avoids bias toward index order); after that,
+            # always extend the cover at its worst-covered point.
             idx = int(torch.randint(bank.shape[0], (1,), generator=g)) if i == 0 else int(d2min.argmax())
             selected[i] = idx
             c = bank[idx]
+            # Squared distance from EVERY bank row to the new center, via the identity
+            # ||a - b||^2 = ||a||^2 + ||b||^2 - 2 a.b — one matmul instead of a loop.
+            # Note c.square().sum() is the scalar ||c||^2 (c is one vector).
             d2 = (norms + c.square().sum() - 2.0 * bank @ c).clamp_min_(0)
-            torch.minimum(d2min, d2, out=d2min)
+            torch.minimum(d2min, d2, out=d2min)  # keep, per point, the best cover so far
         return bank[selected]
 
     # -------------------------------------------------------------- predict
@@ -115,14 +152,17 @@ class PatchCoreDetector:
         self._check_fitted()
         e = self._patch_embeddings(image.unsqueeze(0))  # (1, C, h, w)
         c, h, w = e.shape[1], e.shape[2], e.shape[3]
-        queries = e.reshape(c, -1).T.contiguous()  # (L, C)
+        queries = e.reshape(c, -1).T.contiguous()  # (L, C): L = h*w query patches
         bank = self.bank.to(self.device)
-        # Squared L2 to every bank entry, then per-patch minimum (nearest neighbour).
+        # Squared L2 from every query patch to every bank entry, in one matmul:
+        # ||q - b||^2 = ||q||^2 + ||b||^2 - 2 q.b, applied row-wise -> (L, K).
         d2 = (
             queries.square().sum(dim=1, keepdim=True)
             + bank.square().sum(dim=1)
             - 2.0 * queries @ bank.T
         ).clamp_min_(0)  # (L, K)
+        # Nearest-neighbour distance per patch = min over the bank; sqrt recovers the
+        # true Euclidean distance (we worked in squared space for the algebra).
         patch_scores = d2.min(dim=1).values.sqrt().reshape(h, w).cpu().numpy()
         up = cv2.resize(patch_scores, (self.image_size, self.image_size), interpolation=cv2.INTER_LINEAR)
         smooth = cv2.GaussianBlur(up, (0, 0), 4)  # sigma=4, paper's value
@@ -134,6 +174,7 @@ class PatchCoreDetector:
 
     # ---------------------------------------------------------------- persist
     def save(self, path: str | Path) -> None:
+        """Save the coreset bank + config. The bank already lives on the CPU."""
         self._check_fitted()
         torch.save(
             {
@@ -149,6 +190,7 @@ class PatchCoreDetector:
 
     @classmethod
     def load(cls, path: str | Path, device: str | None = None) -> "PatchCoreDetector":
+        """Rebuild a fitted PatchCore from a checkpoint (mirrors save())."""
         ckpt = torch.load(path, map_location="cpu", weights_only=False)
         det = cls(
             image_size=ckpt["image_size"],

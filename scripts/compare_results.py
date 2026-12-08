@@ -1,5 +1,8 @@
 """Aggregate per-category result.json files into a comparison table.
 
+Reads the files written by the run_* scripts and prints a GitHub-flavored markdown
+table (paste it straight into docs). Missing runs show as "—".
+
 Usage: python scripts/compare_results.py --methods autoencoder padim --categories grid bottle transistor
 """
 
@@ -9,6 +12,7 @@ import argparse
 import json
 from pathlib import Path
 
+# (json key, column header, format) — single place to edit when adding metrics.
 COLUMNS = [
     ("image_auroc", "img AUROC", "{:.3f}"),
     ("image_ap", "img AP", "{:.3f}"),

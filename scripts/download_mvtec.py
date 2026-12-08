@@ -18,14 +18,18 @@ import sys
 import tarfile
 from pathlib import Path
 
+# MVTec AD ships 15 categories; anything else means a wrong/corrupt archive.
 EXPECTED_CATEGORIES = 15
+# Minimal folders every category must contain for our loader to work.
 REQUIRED_SUBDIRS = ("train/good", "test")
 
 
 def check_layout(root: Path) -> list[str]:
+    """Verify the extracted tree looks like MVTec AD; return the category names."""
     categories = sorted(p.name for p in root.iterdir() if p.is_dir())
     if len(categories) != EXPECTED_CATEGORIES:
         print(f"warning: expected {EXPECTED_CATEGORIES} categories, found {len(categories)}")
+    # Spot-check the first few categories instead of walking everything.
     for cat in categories[:3]:
         for sub in REQUIRED_SUBDIRS:
             if not (root / cat / sub).is_dir():
@@ -44,6 +48,8 @@ def main() -> None:
 
     args.dest.mkdir(parents=True, exist_ok=True)
     print(f"extracting {args.archive} -> {args.dest} (this takes a few minutes)...")
+    # filter="data" (Python 3.12+ tar safety): strips absolute paths and ".." entries
+    # from member names so a malicious archive can't write outside the destination.
     with tarfile.open(args.archive, "r:xz") as tar:
         tar.extractall(args.dest, filter="data")
 

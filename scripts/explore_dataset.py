@@ -14,7 +14,7 @@ from pathlib import Path
 
 import matplotlib
 
-matplotlib.use("Agg")
+matplotlib.use("Agg")  # render to files without opening windows (headless-friendly)
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
@@ -23,6 +23,7 @@ from anomalab.dataset import MVTecDataset, category_names, find_samples
 
 
 def print_stats(root: Path, categories: list[str]) -> None:
+    """Tabulate how many images exist per (split, label, defect type)."""
     print(f"{'category':<14} {'split':<6} {'label':<9} {'defect':<14} {'count':>5}")
     for cat in categories:
         samples = find_samples(root / cat)
@@ -33,6 +34,12 @@ def print_stats(root: Path, categories: list[str]) -> None:
 
 
 def save_grid(root: Path, categories: list[str], out: Path, per_category: int) -> None:
+    """Save a figure: per category, a row of triples (image | mask | overlay).
+
+    The picker takes half normal samples and half anomalous (in sorted order) so a
+    row shows both sides of the problem. Masks are overlaid with alpha=0.45 to make
+    misalignment between image and mask visually obvious (a data-quality check).
+    """
     n_rows = len(categories)
     fig, axes = plt.subplots(
         n_rows, per_category * 3, figsize=(3 * per_category, 3 * n_rows), squeeze=False
@@ -42,7 +49,7 @@ def save_grid(root: Path, categories: list[str], out: Path, per_category: int) -
         anomalous = [s for s in samples if s.split == "test" and s.label == 1]
         normal = [s for s in samples if s.label == 0]
         picked = (normal[: per_category // 2] + anomalous)[:per_category]
-        ds = MVTecDataset(picked, image_size=256, normalize=False)
+        ds = MVTecDataset(picked, image_size=256, normalize=False)  # raw pixels for display
         for c in range(per_category):
             ax_img, ax_mask, ax_ov = axes[r][3 * c : 3 * c + 3]
             for ax in (ax_img, ax_mask, ax_ov):

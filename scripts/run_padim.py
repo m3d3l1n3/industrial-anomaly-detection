@@ -1,5 +1,9 @@
 """Train PaDiM on one category and evaluate on its test set.
 
+Same experiment-runner shape as run_autoencoder.py / run_patchcore.py: fit on
+training normals, calibrate the threshold on validation normals (no test leakage),
+evaluate on the test set, persist results + model + overlays.
+
 Usage: python scripts/run_padim.py --category grid [--root data/mvtec_ad]
        [--image-size 256] [--n-dims 200] [--seed 0] [--save-overlays 6]
 """
@@ -40,12 +44,15 @@ def main() -> None:
     )
     print(f"{args.category}: fit={len(fit)} val={len(val)} test={len(test)}")
 
+    # PaDiM "training" is pure statistics (a backbone pass + Gaussian estimation),
+    # so fit is seconds rather than minutes.
     det = PaDiMDetector(image_size=args.image_size, n_dims=args.n_dims)
     t0 = time.perf_counter()
     info = det.fit(fit)
     fit_s = time.perf_counter() - t0
     print(f"fit: {info} in {fit_s:.1f}s")
 
+    # Threshold from validation *normal* scores only.
     val_scores = np.array([det.predict(val[i]["image"])[0] for i in range(len(val))])
     threshold = metrics.calibrate_threshold(val_scores, q=0.99)
 

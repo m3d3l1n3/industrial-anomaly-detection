@@ -13,6 +13,7 @@ Start here, then read in this order: `PROJECT.md` → `ROADMAP.md` → `STATUS.m
 | `RESEARCH.md` | Paper summaries; separates paper findings from our results |
 | `PRESENTATION.md` | Defense material: story, results, likely questions |
 | `GLOSSARY.md` | Terminology |
+| `CONCEPT_MAP.md` | Every CV/ML concept used: what it is, where it lives in the code, why |
 | `algorithms/autoencoder.md` | Reconstruction baseline (design + math) |
 | `algorithms/padim.md` | PaDiM implementation notes vs. the paper |
 | `algorithms/patchcore.md` | PatchCore implementation notes vs. the paper |
